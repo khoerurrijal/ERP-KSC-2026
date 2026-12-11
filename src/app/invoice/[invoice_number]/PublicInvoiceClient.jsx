@@ -82,6 +82,41 @@ export default function PublicInvoiceClient({ order, storeConfig }) {
       {/* Tombol Aksi - Disembunyikan saat di-print */}
       <style dangerouslySetInnerHTML={{
         __html: `
+        .invoice-paper { border: 1px solid #e7e2d6 !important; border-radius: 18px !important; box-shadow: 0 24px 60px rgba(27, 25, 18, .12) !important; }
+        .invoice-paper .invoice-logo { max-height: 56px; width: auto; filter: grayscale(.15) contrast(1.05); }
+        .invoice-paper .invoice-header { position: relative; border-top: 1px solid #222 !important; border-bottom: 1px solid #ded9cb !important; padding-top: 16px !important; padding-bottom: 18px !important; gap: 16px !important; align-items: flex-start !important; }
+        .invoice-paper .invoice-header::before { content: ''; position: absolute; top: -1px; left: 0; width: 56px; border-top: 3px solid #b39435; }
+        .invoice-paper .invoice-header > div:last-child { width: auto !important; min-width: 180px; margin-top: 0 !important; border: 0 !important; padding: 0 !important; text-align: right; }
+        .invoice-paper .invoice-title { display: inline-block; color: #111 !important; font-size: 2rem !important; line-height: 1.05; letter-spacing: .08em !important; padding-bottom: 5px; border-bottom: 2px solid #b39435; }
+        .invoice-paper .invoice-customer { margin-top: 20px !important; margin-bottom: 20px !important; padding: 16px 0 18px !important; gap: 20px !important; border-bottom: 1px solid #ded9cb !important; }
+        .invoice-paper .invoice-customer > div:last-child { min-width: 180px; border-left: 1px solid #b39435; padding-left: 20px; }
+        .invoice-paper .invoice-customer .inline-block { border-color: #b39435 !important; border-radius: 5px !important; padding: 4px 10px !important; }
+        .invoice-paper table { width: 100% !important; min-width: 0 !important; }
+        .invoice-paper table thead tr { background-color: #f7f6f2 !important; border-top: 1px solid #b39435 !important; border-bottom: 2px solid #222 !important; }
+        .invoice-paper table tbody tr { border-bottom: 1px solid #dedede !important; }
+        .invoice-paper table th, .invoice-paper table td { padding-top: 12px !important; padding-bottom: 12px !important; }
+        .invoice-paper .invoice-payment { margin-top: 22px !important; gap: 26px !important; align-items: flex-start !important; }
+        .invoice-paper .invoice-payment-methods { width: 100% !important; padding: 0 0 0 14px !important; border: 0 !important; border-left: 2px solid #b39435 !important; border-radius: 0 !important; background: transparent !important; }
+        .invoice-paper .invoice-payment-methods h4 { color: #80631b !important; font-size: .8rem !important; margin-bottom: 12px !important; letter-spacing: .06em !important; }
+        .invoice-paper .invoice-payment-methods > div:last-child > div { padding: 0 0 10px !important; margin-top: 8px !important; border: 0 !important; border-bottom: 1px solid #ece7da !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+        .invoice-paper .invoice-summary { width: 100% !important; margin-top: 0 !important; padding: 0 !important; border: 0 !important; }
+        .invoice-paper .invoice-summary > div:first-child { border: 0 !important; padding: 0 0 12px !important; align-items: flex-end !important; }
+        .invoice-paper .invoice-summary > div:first-child > span:first-child { color: #80631b !important; font-size: .8rem !important; text-transform: uppercase !important; letter-spacing: .06em !important; }
+        .invoice-paper .invoice-summary > div:first-child > span:last-child { font-size: 1.7rem !important; line-height: 1.1 !important; }
+        .invoice-paper .invoice-summary > div:last-child { margin-top: 0 !important; padding-top: 14px !important; border-top: 1px solid #b39435 !important; }
+        .invoice-paper .invoice-summary > div:last-child > div:last-child { padding: 10px 0 0 !important; border: 0 !important; border-radius: 0 !important; border-top: 1px solid #dedede !important; background: transparent !important; }
+        .invoice-paper .invoice-summary > div:last-child > div:last-child > span:first-child { color: #80631b !important; font-size: .8rem !important; text-transform: uppercase !important; letter-spacing: .05em !important; }
+        .invoice-paper .invoice-summary > div:last-child > div:last-child > span:last-child { font-size: 1.2rem !important; }
+        .invoice-paper .invoice-footer { margin-top: 22px !important; padding-top: 14px !important; border-top: 1px solid #d4d4d4 !important; }
+        @media (min-width: 768px) {
+          .invoice-paper .invoice-payment-methods { width: 58% !important; }
+          .invoice-paper .invoice-summary { width: 36% !important; }
+        }
+        @media (max-width: 767px) {
+          .invoice-paper .invoice-header > div:last-child { margin-top: 12px !important; text-align: left !important; }
+          .invoice-paper .invoice-customer > div:last-child { min-width: 0; width: 100%; border-left: 0; border-top: 1px solid #b39435; padding: 12px 0 0; }
+          .invoice-paper .invoice-title { font-size: 1.7rem !important; }
+        }
         @media print {
           @page { size: A4 portrait; margin: 8mm; }
           .no-print, aside, nav, header { display: none !important; }
@@ -185,7 +220,7 @@ export default function PublicInvoiceClient({ order, storeConfig }) {
 
         <div className="mt-6 sm:mt-8">
           {/* Mobile View */}
-          <div className="md:hidden space-y-4">
+          <div className="invoice-mobile-details md:hidden space-y-4">
             <h3 className="text-xs font-bold text-gray-500 uppercase tracking-widest border-b border-gray-900 pb-2 mb-4">Detail Pesanan</h3>
             {invoiceItems.map((item, idx) => (
               <div key={idx} className="flex justify-between items-start pb-4 border-b border-gray-100 last:border-0">
@@ -211,7 +246,7 @@ export default function PublicInvoiceClient({ order, storeConfig }) {
           </div>
 
           {/* Desktop View */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="invoice-desktop-table hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[500px]">
               <thead>
                 <tr className="border-b-2 border-gray-900">
