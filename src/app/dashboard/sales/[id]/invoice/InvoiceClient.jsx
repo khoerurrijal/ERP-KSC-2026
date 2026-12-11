@@ -87,16 +87,40 @@ export default function InvoiceClient({ order, storeConfig }) {
       <style dangerouslySetInnerHTML={{
         __html: `
         @media print {
-          @page { size: A4 portrait; margin: 10mm; }
+          @page { size: A4 portrait; margin: 8mm; }
           .no-print, aside, nav, header { display: none !important; }
           main { margin: 0 !important; padding: 0 !important; max-width: none !important; width: 100% !important; flex: none !important; }
           body, html { background-color: white !important; margin: 0 !important; padding: 0 !important; width: 100% !important; }
-          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          .glass-card { border: none !important; box-shadow: none !important; background: white !important; color: black !important; min-height: auto !important; overflow: visible !important; padding: 1.5rem !important; }
-          .text-foreground { color: black !important; }
-          .text-foreground\\/60 { color: #4a5568 !important; }
-          .border-white\\/10 { border-color: #e2e8f0 !important; }
-          .bg-white\\/5 { background-color: transparent !important; }
+          * { -webkit-print-color-adjust: economy !important; print-color-adjust: economy !important; }
+          .invoice-paper { border: none !important; box-shadow: none !important; background: white !important; color: black !important; min-height: auto !important; overflow: visible !important; padding: 0 !important; border-radius: 0 !important; }
+          .invoice-paper, .invoice-paper * { color: #111 !important; background-color: transparent !important; background-image: none !important; box-shadow: none !important; text-shadow: none !important; border-color: #d4d4d4 !important; }
+          .invoice-paper .invoice-logo { max-height: 52px !important; width: auto !important; filter: grayscale(1) contrast(1.1) !important; }
+          .invoice-paper .invoice-header { position: relative !important; border-top: 1px solid #222 !important; border-bottom: 1px solid #d4d4d4 !important; padding-top: 10px !important; padding-bottom: 10px !important; gap: 12px !important; align-items: flex-start !important; }
+          .invoice-paper .invoice-header::before { content: ''; position: absolute; top: -1px; left: 0; width: 48px; border-top: 3px solid #b39435; }
+          .invoice-paper .invoice-header > div:last-child { width: auto !important; min-width: 160px !important; margin-top: 0 !important; border: 0 !important; padding: 0 !important; text-align: right !important; }
+          .invoice-paper .invoice-title { display: inline-block !important; color: #111 !important; font-size: 23pt !important; letter-spacing: .05em !important; padding-bottom: 3px !important; border-bottom: 2px solid #b39435 !important; }
+          .invoice-paper .invoice-customer { margin-top: 14px !important; margin-bottom: 14px !important; padding: 10px 0 12px !important; gap: 12px !important; }
+          .invoice-paper .invoice-customer > div:last-child { min-width: 175px !important; border-left: 1px solid #b39435 !important; padding-left: 20px !important; }
+          .invoice-paper .invoice-customer .inline-block { border-color: #b39435 !important; border-radius: 3px !important; padding: 3px 9px !important; font-size: 8pt !important; }
+          .invoice-paper .invoice-mobile-details { display: none !important; }
+          .invoice-paper .invoice-desktop-table { display: block !important; }
+          .invoice-paper table { width: 100% !important; min-width: 0 !important; }
+          .invoice-paper table thead tr { background-color: #f7f6f2 !important; border-top: 1px solid #b39435 !important; border-bottom: 2px solid #222 !important; }
+          .invoice-paper table tbody tr { border-bottom: 1px solid #dedede !important; }
+          .invoice-paper table th, .invoice-paper table td { padding-top: 7px !important; padding-bottom: 7px !important; }
+          .invoice-paper .invoice-payment { margin-top: 16px !important; gap: 24px !important; align-items: flex-start !important; }
+          .invoice-paper .invoice-payment-methods { width: 58% !important; padding: 0 0 0 12px !important; border: 0 !important; border-left: 2px solid #b39435 !important; border-radius: 0 !important; background: transparent !important; }
+          .invoice-paper .invoice-payment-methods h4 { color: #80631b !important; font-size: 8pt !important; margin-bottom: 10px !important; letter-spacing: .06em !important; }
+          .invoice-paper .invoice-payment-methods > div:last-child > div { padding: 0 !important; margin-top: 5px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+          .invoice-paper .invoice-summary { width: 36% !important; margin-top: 0 !important; padding: 0 !important; border: 0 !important; }
+          .invoice-paper .invoice-summary > div:first-child { border: 0 !important; padding: 0 0 10px !important; align-items: flex-end !important; }
+          .invoice-paper .invoice-summary > div:first-child > span:first-child { color: #80631b !important; font-size: 8pt !important; text-transform: uppercase !important; letter-spacing: .06em !important; }
+          .invoice-paper .invoice-summary > div:first-child > span:last-child { font-size: 19pt !important; line-height: 1.1 !important; }
+          .invoice-paper .invoice-summary > div:last-child { margin-top: 0 !important; padding-top: 10px !important; border-top: 1px solid #b39435 !important; }
+          .invoice-paper .invoice-summary > div:last-child > div:last-child { padding: 8px 0 0 !important; border: 0 !important; border-radius: 0 !important; border-top: 1px solid #dedede !important; background: transparent !important; }
+          .invoice-paper .invoice-summary > div:last-child > div:last-child > span:first-child { color: #80631b !important; font-size: 8pt !important; text-transform: uppercase !important; letter-spacing: .05em !important; }
+          .invoice-paper .invoice-summary > div:last-child > div:last-child > span:last-child { font-size: 13pt !important; }
+          .invoice-paper .invoice-footer { margin-top: 18px !important; padding-top: 10px !important; border-top: 1px solid #d4d4d4 !important; }
         }
       `}} />
 
@@ -115,15 +139,15 @@ export default function InvoiceClient({ order, storeConfig }) {
       </div>
 
       {/* KERTAS INVOICE */}
-      <div className="glass-card bg-white text-black p-5 sm:p-8 md:p-12 relative overflow-hidden print:overflow-visible print:m-0 print:border-none rounded-3xl shadow-2xl mx-4 sm:mx-0" style={{ background: '#ffffff', color: '#1a202c', minHeight: 'auto' }}>
+      <div className="invoice-paper glass-card bg-white text-black p-5 sm:p-8 md:p-12 relative overflow-hidden print:overflow-visible print:m-0 print:border-none rounded-3xl shadow-2xl mx-4 sm:mx-0" style={{ background: '#ffffff', color: '#1a202c', minHeight: 'auto' }}>
 
         {/* Dekorasi Pojok */}
         <div className="absolute -top-24 -right-24 w-64 h-64 bg-primary/10 rounded-full blur-3xl no-print" />
 
-        <div className="flex flex-col md:flex-row justify-between items-start gap-6 md:gap-8 border-b border-gray-200 pb-6 md:pb-8 print:flex-row">
+        <div className="invoice-header flex flex-col md:flex-row justify-between items-start gap-6 md:gap-8 border-b border-gray-200 pb-6 md:pb-8 print:flex-row">
           <div>
             <div className="mb-2">
-              <Image src={store.logo_url || '/logo.png'} alt="Logo" width={400} height={160} unoptimized className="h-12 sm:h-16 md:h-20 w-auto object-contain bg-transparent" />
+              <Image src={store.logo_url || '/logo.png'} alt="Logo" width={400} height={160} unoptimized className="invoice-logo h-12 sm:h-16 md:h-20 w-auto object-contain bg-transparent" />
             </div>
             <div className="mt-4 space-y-1 text-xs text-gray-600">
               <p className="flex items-center gap-2"><MapPin className="w-3 h-3 shrink-0" /> {store.address}</p>
@@ -133,7 +157,7 @@ export default function InvoiceClient({ order, storeConfig }) {
           </div>
 
           <div className="text-left md:text-right w-full md:w-auto mt-4 md:mt-0">
-            <h2 className="page-display-title font-black text-gray-200 uppercase tracking-widest">INVOICE</h2>
+            <h2 className="invoice-title page-display-title font-black text-gray-200 uppercase tracking-widest">INVOICE</h2>
             <div className="mt-2 md:mt-4 space-y-1 text-sm">
               <p className="text-gray-500">Nomor Faktur</p>
               <p className="font-bold text-gray-900">{invoiceId}</p>
@@ -145,7 +169,7 @@ export default function InvoiceClient({ order, storeConfig }) {
           </div>
         </div>
 
-        <div className="mt-8 mb-8 flex flex-col md:flex-row justify-between items-start gap-8 print:flex-row">
+        <div className="invoice-customer mt-8 mb-8 flex flex-col md:flex-row justify-between items-start gap-8 print:flex-row">
           <div>
             <p className="text-xs text-gray-500 uppercase font-bold tracking-widest mb-2">Ditagihkan Kepada:</p>
             <h3 className="text-lg font-bold text-gray-900">{order.customers?.name || 'Customer'}</h3>
@@ -224,8 +248,8 @@ export default function InvoiceClient({ order, storeConfig }) {
           </div>
         </div>
 
-        <div className="mt-8 flex flex-col md:flex-row justify-between items-start gap-8 print:flex-row print:gap-4">
-          <div className="w-full md:w-1/2 p-5 bg-gray-50 rounded-xl border border-gray-200 print:w-1/2">
+        <div className="invoice-payment mt-8 flex flex-col md:flex-row justify-between items-start gap-8 print:flex-row print:gap-4">
+          <div className="invoice-payment-methods w-full md:w-1/2 p-5 bg-gray-50 rounded-xl border border-gray-200 print:w-1/2">
             <h4 className="font-bold text-gray-900 mb-4 text-sm uppercase tracking-wider">Metode Pembayaran</h4>
             
             {order.payment_status !== 'LUNAS' && canShowQris && (
@@ -274,7 +298,7 @@ export default function InvoiceClient({ order, storeConfig }) {
             </div>
           </div>
 
-          <div className="w-full md:w-1/3 space-y-3 print:w-1/2">
+          <div className="invoice-summary w-full md:w-1/3 space-y-3 print:w-1/2">
             <div className="flex justify-between items-center pt-2 border-b border-gray-200 pb-3">
               <span className="font-bold text-gray-900 text-lg">Total Tagihan</span>
               <span className="metric-value-compact font-black text-gray-900">Rp {Number(order.total_amount).toLocaleString('id-ID', { maximumFractionDigits: 0 })}</span>
@@ -300,7 +324,7 @@ export default function InvoiceClient({ order, storeConfig }) {
           </div>
         </div>
 
-        <div className="mt-8 md:mt-12 text-center border-t border-gray-200 pt-6 print:mt-8 print:pt-4">
+        <div className="invoice-footer mt-8 md:mt-12 text-center border-t border-gray-200 pt-6 print:mt-8 print:pt-4">
           <p className="text-gray-500 text-sm">Terima kasih atas kepercayaan Anda kepada {store.store_name}.</p>
         </div>
 
