@@ -199,7 +199,17 @@ export default async function ReportPage({ searchParams }) {
     } else if (t.workshop_code === 'KING') {
       summary.king.pendapatan += amountIn
       const reference = String(t.reference || '').trim().toUpperCase()
-      const isHppAllocation = reference === 'BAYAR KE GUDANG' || reference === 'BAYAR KE GLOBAL'
+      if (reference === 'KOREKSI HPP GUDANG') {
+        summary.king.pemakaian_gudang += amountOut
+      } else if (reference === 'KOREKSI HPP GLOBAL') {
+        summary.king.pemakaian_global += amountOut
+      }
+      const isHppAllocation = [
+        'BAYAR KE GUDANG',
+        'BAYAR KE GLOBAL',
+        'KOREKSI HPP GUDANG',
+        'KOREKSI HPP GLOBAL'
+      ].includes(reference)
       if (!isHppAllocation) summary.king.pengeluaran_harian += amountOut
     }
   })
