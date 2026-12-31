@@ -198,7 +198,9 @@ export default async function ReportPage({ searchParams }) {
       summary.tabungan.keluar += amountOut
     } else if (t.workshop_code === 'KING') {
       summary.king.pendapatan += amountIn
-      summary.king.pengeluaran_harian += amountOut
+      const reference = String(t.reference || '').trim().toUpperCase()
+      const isHppAllocation = reference === 'BAYAR KE GUDANG' || reference === 'BAYAR KE GLOBAL'
+      if (!isHppAllocation) summary.king.pengeluaran_harian += amountOut
     }
   })
 
