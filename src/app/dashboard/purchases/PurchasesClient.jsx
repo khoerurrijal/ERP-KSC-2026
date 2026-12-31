@@ -274,7 +274,10 @@ export default function PurchasesClient({ purchaseOrders = [], purchaseItems = [
         comparison = new Intl.Collator('id', { numeric: true, sensitivity: 'base' })
           .compare(String(a.products?.name || a.item_name || ''), String(b.products?.name || b.item_name || ''))
       } else if (['qty', 'unit_price', 'total_price'].includes(itemSortConfig.key)) {
-        comparison = Number(a[itemSortConfig.key] || 0) - Number(b[itemSortConfig.key] || 0)
+        const getSortValue = item => itemSortConfig.key === 'unit_price'
+          ? Number(item.unit_price || 0) * Number(item.unit_multiplier || 1)
+          : Number(item[itemSortConfig.key] || 0)
+        comparison = getSortValue(a) - getSortValue(b)
       } else {
         comparison = new Intl.Collator('id', { numeric: true, sensitivity: 'base' })
           .compare(String(a[itemSortConfig.key] || ''), String(b[itemSortConfig.key] || ''))
@@ -442,7 +445,7 @@ export default function PurchasesClient({ purchaseOrders = [], purchaseItems = [
                     <td className="px-4 py-3 text-foreground/90">{item.purchase_orders?.supplier || '-'}</td>
                     <td className="px-4 py-3 font-medium">{item.products?.name || item.item_name || '-'}</td>
                     <td className="px-4 py-3">{item.qty} {item.unit}</td>
-                    <td className="px-4 py-3">Rp {Number(item.unit_price || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 })}</td>
+                    <td className="px-4 py-3">Rp {(Number(item.unit_price || 0) * Number(item.unit_multiplier || 1)).toLocaleString('id-ID', { maximumFractionDigits: 0 })}</td>
                     <td className="px-4 py-3 font-semibold text-blue-400">Rp {Number(item.total_price || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 })}</td>
                   </tr>
                 ))}

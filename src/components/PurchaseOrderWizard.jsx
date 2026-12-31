@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { CheckCircle2, Plus, Trash2, Loader2, X } from 'lucide-react'
 import { createPurchaseOrder, updatePurchaseOrder, deletePurchaseOrder } from '@/app/dashboard/purchases/new/actions'
+import { getProductUnitMultiplier } from '@/utils/pricing'
 import CustomSelect from '@/components/CustomSelect'
 import CustomDatePicker from '@/components/CustomDatePicker'
 
@@ -151,7 +152,17 @@ export default function PurchaseOrderWizard({ suppliers, products, workshops, in
   const [notes, setNotes] = useState(initialData?.notes || '')
 
   // Tab 2: Detail Pembelian
-  const [items, setItems] = useState(initialData?.items && initialData.items.length > 0 ? initialData.items : [
+  const [items, setItems] = useState(initialData?.items && initialData.items.length > 0 ? initialData.items.map(item => {
+    const product = products.find(currentProduct => currentProduct.product_code === item.product_id)
+    const matrixMultiplier = getProductUnitMultiplier(product, item.unit || 'PCS')
+    const unitMultiplier = matrixMultiplier ?? (Number(item.unit_multiplier) || 1)
+    return {
+      ...item,
+      unit_multiplier: unitMultiplier,
+      // purchase_items.unit_price is stored per PCS; show price for the selected PO unit.
+      unit_cost: Number(item.unit_cost ?? item.unit_price ?? 0) * unitMultiplier
+    }
+  }) : [
     { id: `${itemIdPrefix}-initial`, workshop_id: '', category: '', product_id: '', product_search: '', qty: 1, unit: 'PCS', unit_multiplier: 1, unit_cost: 0 }
   ])
 
@@ -177,15 +188,15 @@ export default function PurchaseOrderWizard({ suppliers, products, workshops, in
   }
 
   const calculateTotal = () => {
-    return items.reduce((sum, item) => sum + (Number(item.qty) * Number(item.unit_multiplier) * Number(item.unit_cost)), 0)
+    return items.reduce((sum, item) => sum + (Number(item.qty) * Number(item.unit_cost)), 0)
   }
 
   const grandTotal = calculateTotal()
 
   const formatRp = (val) => {
     if (val === undefined || val === null || val === '') return ''
-    const num = val.toString().replace(/[^0-9]/g, '')
-    return Number(num).toLocaleString('id-ID', { maximumFractionDigits: 0 })
+    const num = Number(val)
+    return Number.isFinite(num) ? num.toLocaleString('id-ID', { maximumFractionDigits: 0 }) : ''
   }
 
   const parseRp = (val) => {
@@ -219,24 +230,25 @@ export default function PurchaseOrderWizard({ suppliers, products, workshops, in
           if (selectedProduct) {
             updated.category = selectedProduct.category || ''
             updated.product_id = selectedProduct.product_code
-            updated.unit_cost = Number(selectedProduct.price_polos) > 0 ? selectedProduct.price_polos : 0
-            updated.unit = 'PCS'
-            updated.unit_multiplier = 1
+            const hasPackagingUnits = selectedProduct.product_units?.some(unit => Number(unit.multiplier) > 1)
+            updated.unit = hasPackagingUnits ? '' : 'PCS'
+            updated.unit_multiplier = hasPackagingUnits ? 0 : 1
+            updated.unit_cost = hasPackagingUnits
+              ? 0
+              : Number(selectedProduct.price_polos) > 0 ? selectedProduct.price_polos : 0
           } else {
             updated.product_id = ''
             updated.unit_cost = 0
-            updated.unit = 'PCS'
-            updated.unit_multiplier = 1
+            updated.unit = ''
+            updated.unit_multiplier = 0
           }
         } else if (field === 'unit') {
           updated.unit = value
           const selectedProduct = products.find(p => p.name === updated.product_search)
-          if (selectedProduct && selectedProduct.product_units) {
-             const pu = selectedProduct.product_units.find(u => u.unit_name === value)
-             updated.unit_multiplier = pu ? pu.multiplier : 1
-          } else {
-             updated.unit_multiplier = 1
-          }
+          const previousMultiplier = Number(item.unit_multiplier) || 1
+          const nextMultiplier = selectedProduct ? getProductUnitMultiplier(selectedProduct, value) : 1
+          updated.unit_multiplier = nextMultiplier || 1
+          updated.unit_cost = Math.round((Number(item.unit_cost || 0) / previousMultiplier) * updated.unit_multiplier)
         }
         return updated
       }
@@ -254,6 +266,9 @@ export default function PurchaseOrderWizard({ suppliers, products, workshops, in
     }
     if (items.some(i => !i.product_id)) {
       return setError("Pastikan semua baris item produk sudah dipilih.")
+    }
+    if (items.some(i => !i.unit || !Number.isFinite(Number(i.unit_multiplier)) || Number(i.unit_multiplier) <= 0)) {
+      return setError("Pilih satuan PO untuk setiap produk sesuai satuan pembelian.")
     }
     if (paymentStatus === 'LUNAS' && !paymentAccount) {
       return setError("Jika dibayar Lunas, Anda harus memilih Akun Kas/Bank.")
@@ -465,9 +480,9 @@ export default function PurchaseOrderWizard({ suppliers, products, workshops, in
                           onChange={e => handleItemChange(item.id, 'unit', e.target.value)}
                           options={(() => {
                             const p = products.find(prod => prod.name === item.product_search)
-                            const base = [{ value: 'PCS', label: 'PCS' }]
+                            const base = [{ value: '', label: 'Pilih satuan' }, { value: 'PCS', label: 'PCS' }]
                             if (p && p.product_units && p.product_units.length > 0) {
-                              const extraUnits = p.product_units.filter(u => u.unit_name !== 'PCS').map(u => ({ value: u.unit_name, label: u.unit_name }))
+                              const extraUnits = p.product_units.filter(u => u.unit_name !== 'PCS').map(u => ({ value: u.unit_name, label: `${u.unit_name} (${u.multiplier} PCS)` }))
                               return [...base, ...extraUnits]
                             }
                             return base
@@ -477,14 +492,15 @@ export default function PurchaseOrderWizard({ suppliers, products, workshops, in
                       </div>
 
                       <div className="space-y-1 sm:col-span-2">
-                        <label className="block text-[10px] font-medium text-foreground/70">Harga Beli (Rp)</label>
-                        <input type="text" value={formatRp(item.unit_cost)} onChange={e => handleItemChange(item.id, 'unit_cost', parseRp(e.target.value))} className="glass-input w-full text-sm" />
+                        <label className="block text-[10px] font-medium text-foreground/70">Harga Beli {item.unit ? `per ${item.unit}` : 'per satuan'} (Rp)</label>
+                        <input type="text" value={formatRp(item.unit_cost)} onChange={e => handleItemChange(item.id, 'unit_cost', parseRp(e.target.value))} disabled={!item.unit} className="glass-input w-full text-sm disabled:cursor-not-allowed disabled:opacity-50" />
+                        <p className="text-[10px] text-foreground/45">{item.unit ? `1 ${item.unit} = ${Number(item.unit_multiplier) || 1} PCS · HPP per PCS: Rp ${(Number(item.unit_cost || 0) / (Number(item.unit_multiplier) || 1)).toLocaleString('id-ID', { maximumFractionDigits: 2 })}` : 'Pilih satuan sesuai satuan pembelian pada PO.'}</p>
                       </div>
                     </div>
 
                     <div className="mt-2 flex items-center justify-between border-t border-white/5 pt-2 text-xs">
                       <span className="text-foreground/50">Subtotal Modal</span>
-                      <span className="font-bold text-red-400">Rp {(Number(item.qty) * Number(item.unit_multiplier) * Number(item.unit_cost)).toLocaleString('id-ID', { maximumFractionDigits: 0 })}</span>
+                      <span className="font-bold text-red-400">Rp {(Number(item.qty) * Number(item.unit_cost)).toLocaleString('id-ID', { maximumFractionDigits: 0 })}</span>
                     </div>
                   </div>
                 ))}

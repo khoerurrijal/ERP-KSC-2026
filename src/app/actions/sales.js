@@ -4,7 +4,7 @@ import { isSablonProductionItem } from '@/utils/productionColorPasses.mjs'
 import { createAuthorizedAdminClient } from '@/lib/adminAuth'
 import { revalidatePath } from 'next/cache'
 import { handleAutoStatusUpdate } from '@/app/dashboard/production/actions'
-import { getNormalizedProductHPP, calculateCostSnapshot } from '@/utils/pricing'
+import { getNormalizedProductHPP, getProductUnitMultiplier, calculateCostSnapshot } from '@/utils/pricing'
 import { createAdminNotification } from '@/lib/adminNotifications'
 import { formatVirtualProductDescription } from '@/utils/virtualTransactionDescription'
 import { isKingInternalCustomerType, isKingInternalOrder, KING_INTERNAL_PURCHASE_MARKER } from '@/utils/kingInternalPurchase.mjs'
@@ -14,6 +14,40 @@ import {
   isLegacyTwoColorCode
 } from '@/utils/legacySalesAddons.mjs'
 
+async function validateSalesItemMatrix(supabase, items) {
+  const productItems = items.filter(item => !isLegacySalesAddonCode(item.product_id))
+  const productCodes = [...new Set(productItems.map(item => String(item.product_id || '').trim()))]
+  if (productCodes.length === 0) return items
+
+  const { data: products, error } = await supabase
+    .from('products')
+    .select('product_code, name, product_units(unit_name, multiplier)')
+    .in('product_code', productCodes)
+
+  if (error) throw new Error('Matriks satuan produk tidak dapat diverifikasi.')
+
+  const productByCode = new Map((products || []).map(product => [String(product.product_code), product]))
+  return items.map(item => {
+    if (isLegacySalesAddonCode(item.product_id)) return item
+
+    const product = productByCode.get(String(item.product_id || '').trim())
+    if (!product) throw new Error(`Produk ${item.product_id} tidak ditemukan.`)
+
+    const unit = String(item.unit || 'PCS').trim().toUpperCase()
+    const expectedMultiplier = getProductUnitMultiplier(product, unit)
+    if (expectedMultiplier === null) {
+      throw new Error(`Satuan ${unit} tidak ada di matriks produk ${product.name}.`)
+    }
+
+    const submittedMultiplier = Number(item.unit_multiplier || 1)
+    if (Math.abs(submittedMultiplier - expectedMultiplier) > 1e-9) {
+      throw new Error(`Multiplier ${unit} untuk ${product.name} tidak sesuai matriks. Muat ulang lalu pilih satuannya lagi.`)
+    }
+
+    return { ...item, unit, unit_multiplier: expectedMultiplier }
+  })
+}
+
 export async function createSalesOrder(payload) {
   const { supabase } = await createAuthorizedAdminClient(['ADMIN', 'OWNER'])
   let createdSoId = null
@@ -21,10 +55,10 @@ export async function createSalesOrder(payload) {
   let createdKingItemIds = []
 
   try {
-    const { customerId, orderDate, notes, items, dpAmount, paymentAccount, marketplaceReceipt, sourceRequestId, designService } = payload
+    const { customerId, orderDate, notes, items: rawItems, dpAmount, paymentAccount, marketplaceReceipt, sourceRequestId, designService } = payload
     const directPickup = payload.directPickup === true
 
-    if (!customerId || !orderDate || !Array.isArray(items) || items.length === 0) {
+    if (!customerId || !orderDate || !Array.isArray(rawItems) || rawItems.length === 0) {
       throw new Error('Customer, tanggal, dan minimal satu item wajib diisi.')
     }
     const { data: cust, error: customerError } = await supabase
@@ -35,7 +69,7 @@ export async function createSalesOrder(payload) {
     if (customerError || !cust) throw new Error('Pelanggan tidak ditemukan.')
     const isKingInternal = isKingInternalCustomerType(cust.type)
     createdKingInternal = isKingInternal
-    if (items.some(item => isLegacySalesAddonCode(item.product_id))) {
+    if (rawItems.some(item => isLegacySalesAddonCode(item.product_id))) {
       throw new Error('Fast Track dan 2 Warna dipilih dari checklist pada item SABLON, bukan sebagai baris produk tambahan.')
     }
     const requestedDpAmount = Number(dpAmount || 0)
@@ -46,7 +80,7 @@ export async function createSalesOrder(payload) {
     if (!isKingInternal && requestedDpAmount > 0 && !normalizedPaymentAccount) {
       throw new Error('Metode pembayaran wajib dipilih saat mencatat DP.')
     }
-    for (const item of items) {
+    for (const item of rawItems) {
       const qty = Number(item.qty)
       const price = Number(item.price)
       const multiplier = Number(item.unit_multiplier || 1)
@@ -54,6 +88,7 @@ export async function createSalesOrder(payload) {
         throw new Error('Detail item pesanan tidak valid.')
       }
     }
+    const items = await validateSalesItemMatrix(supabase, rawItems)
     if (isKingInternal && (designService || items.some(item => item.isFastTrack || item.isTwoColor))) {
       throw new Error('Pembelian internal KING hanya mencatat barang dan harga barang, tanpa jasa atau add-on produksi.')
     }
@@ -572,9 +607,9 @@ export async function updateSalesOrder(soId, payload) {
   const { supabase } = await createAuthorizedAdminClient(['ADMIN', 'OWNER'])
 
   try {
-    const { customerId, orderDate, notes, items, dpAmount, paymentAccount, marketplaceReceipt } = payload
+    const { customerId, orderDate, notes, items: rawItems, dpAmount, paymentAccount, marketplaceReceipt } = payload
 
-    if (!soId || !customerId || !orderDate || !Array.isArray(items) || items.length === 0) {
+    if (!soId || !customerId || !orderDate || !Array.isArray(rawItems) || rawItems.length === 0) {
       throw new Error('Customer, tanggal, dan minimal satu item wajib diisi.')
     }
     const { data: existingOrderForType, error: existingSoError } = await supabase
@@ -592,7 +627,7 @@ export async function updateSalesOrder(soId, payload) {
     if (isKingInternalOrder(existingOrderForType) || isKingInternalCustomerType(targetCustomer.type)) {
       throw new Error('Pembelian internal KING tidak dapat diubah lewat edit SO. Batalkan hanya jika barang benar-benar dikembalikan ke stok asal.')
     }
-    for (const item of items) {
+    for (const item of rawItems) {
       const qty = Number(item.qty)
       const price = Number(item.price)
       const multiplier = Number(item.unit_multiplier || 1)
@@ -600,6 +635,7 @@ export async function updateSalesOrder(soId, payload) {
         throw new Error('Detail item pesanan tidak valid.')
       }
     }
+    const items = await validateSalesItemMatrix(supabase, rawItems)
 
     const grandTotal = items.reduce((sum, item) => {
       let itemTotal = Number(item.qty) * Number(item.price);

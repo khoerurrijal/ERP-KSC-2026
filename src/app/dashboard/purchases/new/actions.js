@@ -2,7 +2,27 @@
 
 import { createAuthorizedAdminClient } from '@/lib/adminAuth'
 import { revalidatePath } from 'next/cache'
-import { getNormalizedProductHPP } from '@/utils/pricing'
+import { getNormalizedProductHPP, getProductUnitMultiplier, normalizeUnitPriceToPcs } from '@/utils/pricing'
+
+function normalizeItemsWithProductMatrix(items, productsByCode) {
+  const normalizedItems = []
+
+  for (const item of items) {
+    const product = productsByCode.get(String(item.product_id))
+    if (!product) return { error: `Produk ${item.product_id} tidak ditemukan.` }
+
+    const unit = String(item.unit || '').trim()
+    if (!unit) return { error: `Pilih satuan PO untuk produk ${product.name}.` }
+    const unitMultiplier = getProductUnitMultiplier(product, unit)
+    if (unitMultiplier === null) {
+      return { error: `Satuan ${unit} tidak ada di matriks produk ${product.name}.` }
+    }
+
+    normalizedItems.push({ ...item, unit, unit_multiplier: unitMultiplier })
+  }
+
+  return { items: normalizedItems }
+}
 
 const isValidDateOnly = value => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -23,43 +43,47 @@ export async function createPurchaseOrder(payload) {
     if (!['LUNAS', 'TEMPO'].includes(payload.paymentStatus)) {
       return { success: false, error: 'Status pembayaran purchase order tidak valid.' }
     }
-    const normalizedItems = payload.items.map(item => ({
+    const rawItems = payload.items.map(item => ({
       ...item,
       qty: Number(item.qty),
-      unit_multiplier: Number(item.unit_multiplier || 1),
       unit_cost: Number(item.unit_cost)
     }))
-    if (normalizedItems.some(item => !item.product_id || !Number.isInteger(item.qty) || item.qty <= 0 || !Number.isFinite(item.unit_multiplier) || item.unit_multiplier <= 0 || !Number.isFinite(item.unit_cost) || item.unit_cost < 0)) {
+    if (rawItems.some(item => !item.product_id || !Number.isInteger(item.qty) || item.qty <= 0 || !Number.isFinite(item.unit_cost) || item.unit_cost < 0)) {
       return { success: false, error: 'Detail item purchase order tidak valid.' }
     }
-    const normalizedGrandTotal = normalizedItems.reduce((sum, item) => sum + item.qty * item.unit_multiplier * item.unit_cost, 0)
-    if (Math.abs(Number(payload.grandTotal || 0) - normalizedGrandTotal) > 0.01) {
-      return { success: false, error: 'Total purchase order tidak sesuai detail item.' }
-    }
-    payload = { ...payload, items: normalizedItems, grandTotal: normalizedGrandTotal }
 
     // Dynamically import to avoid circular dependencies if any
     const { updateProductHPPFromReceipt } = await import('@/app/actions/pricing')
     const { supabase } = await createAuthorizedAdminClient(['ADMIN', 'OWNER', 'OPERATOR'], 'Akun Anda tidak memiliki akses pembelian.')
+
+    const productCodes = [...new Set(rawItems.map(item => String(item.product_id)))]
+    const { data: products, error: productsError } = await supabase
+      .from('products')
+      .select('product_code, name, category, physical_stock, stock_qty, base_price, price_polos, product_units(unit_name, multiplier)')
+      .in('product_code', productCodes)
+
+    if (productsError) return { success: false, error: 'Gagal membaca matriks satuan produk.' }
+
+    const productsByCode = new Map((products || []).map(product => [String(product.product_code), product]))
+    const matrixResult = normalizeItemsWithProductMatrix(rawItems, productsByCode)
+    if (matrixResult.error) return { success: false, error: matrixResult.error }
+    const normalizedItems = matrixResult.items
+
+    const normalizedGrandTotal = normalizedItems.reduce((sum, item) => sum + item.qty * item.unit_cost, 0)
+    if (Math.abs(Number(payload.grandTotal || 0) - normalizedGrandTotal) > 0.01) {
+      return { success: false, error: 'Total purchase order tidak sesuai detail item.' }
+    }
+    payload = { ...payload, items: normalizedItems, grandTotal: normalizedGrandTotal }
 
     const receiptByProduct = new Map()
     for (const item of normalizedItems) {
       const receivedQty = item.qty * item.unit_multiplier
       const receipt = receiptByProduct.get(item.product_id) || { receivedQty: 0, receivedValue: 0 }
       receipt.receivedQty += receivedQty
-      receipt.receivedValue += receivedQty * item.unit_cost
+      receipt.receivedValue += item.qty * item.unit_cost
       receiptByProduct.set(item.product_id, receipt)
     }
 
-    const productCodes = [...receiptByProduct.keys()]
-    const { data: products, error: productsError } = await supabase
-      .from('products')
-      .select('product_code, name, category, physical_stock, stock_qty, base_price, price_polos')
-      .in('product_code', productCodes)
-
-    if (productsError) return { success: false, error: 'Gagal membaca modal dan stok produk sebelum PO.' }
-
-    const productsByCode = new Map((products || []).map(product => [product.product_code, product]))
     const productCostSnapshots = new Map()
     for (const productCode of productCodes) {
       const product = productsByCode.get(productCode)
@@ -145,8 +169,8 @@ export async function createPurchaseOrder(payload) {
       qty: item.qty,
       unit: item.unit || 'PCS',
       unit_multiplier: item.unit_multiplier || 1,
-      unit_price: item.unit_cost,
-      total_price: Number(item.qty) * Number(item.unit_multiplier) * Number(item.unit_cost)
+      unit_price: normalizeUnitPriceToPcs(item.unit_cost, item.unit_multiplier),
+      total_price: Number(item.qty) * Number(item.unit_cost)
     }))
 
     const { error: itemsError } = await supabase
@@ -236,7 +260,36 @@ export async function updatePurchaseOrder(id, payload) {
     if (payload?.paymentStatus === 'LUNAS' && !isValidDateOnly(payload.paymentDate)) {
       return { success: false, error: 'Tanggal pelunasan purchase order tidak valid.' }
     }
+    if (!Array.isArray(payload?.items) || payload.items.length === 0 || payload.items.length > 500) {
+      return { success: false, error: 'Detail purchase order belum lengkap.' }
+    }
     const { supabase } = await createAuthorizedAdminClient(['ADMIN', 'OWNER', 'OPERATOR'], 'Akun Anda tidak memiliki akses pembelian.')
+
+    const rawItems = payload.items.map(item => ({
+      ...item,
+      qty: Number(item.qty),
+      unit_cost: Number(item.unit_cost)
+    }))
+    if (rawItems.some(item => !item.product_id || !Number.isInteger(item.qty) || item.qty <= 0 || !Number.isFinite(item.unit_cost) || item.unit_cost < 0)) {
+      return { success: false, error: 'Detail item purchase order tidak valid.' }
+    }
+
+    const productCodes = [...new Set(rawItems.map(item => String(item.product_id)))]
+    const { data: products, error: productsError } = await supabase
+      .from('products')
+      .select('product_code, name, product_units(unit_name, multiplier)')
+      .in('product_code', productCodes)
+    if (productsError) return { success: false, error: 'Gagal membaca matriks satuan produk.' }
+
+    const productsByCode = new Map((products || []).map(product => [String(product.product_code), product]))
+    const matrixResult = normalizeItemsWithProductMatrix(rawItems, productsByCode)
+    if (matrixResult.error) return { success: false, error: matrixResult.error }
+    const normalizedItems = matrixResult.items
+    const normalizedGrandTotal = normalizedItems.reduce((sum, item) => sum + item.qty * item.unit_cost, 0)
+    if (Math.abs(Number(payload.grandTotal || 0) - normalizedGrandTotal) > 0.01) {
+      return { success: false, error: 'Total purchase order tidak sesuai detail item.' }
+    }
+    payload = { ...payload, items: normalizedItems, grandTotal: normalizedGrandTotal }
 
     const { data: poInfo } = await supabase
       .from('purchase_orders')
@@ -300,8 +353,8 @@ export async function updatePurchaseOrder(id, payload) {
         qty: item.qty,
         unit: item.unit || 'PCS',
         unit_multiplier: item.unit_multiplier || 1,
-        unit_price: item.unit_cost,
-        total_price: Number(item.qty) * Number(item.unit_multiplier) * Number(item.unit_cost)
+        unit_price: normalizeUnitPriceToPcs(item.unit_cost, item.unit_multiplier),
+        total_price: Number(item.qty) * Number(item.unit_cost)
       }
       if (isExisting) {
         data.id = item.id;

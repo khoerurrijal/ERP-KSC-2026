@@ -130,6 +130,25 @@ export function getNormalizedProductHPP(product) {
   return Number.isFinite(normalizedHPP) && normalizedHPP > 0 ? normalizedHPP : 0;
 }
 
+export function getProductUnitMultiplier(product, unitName = 'PCS') {
+  if (!unitName) return null;
+  const normalizedUnitName = String(unitName).trim().toUpperCase();
+  if (normalizedUnitName === 'PCS') return 1;
+
+  const productUnit = Array.isArray(product?.product_units)
+    ? product.product_units.find(unit => String(unit.unit_name || '').trim().toUpperCase() === normalizedUnitName)
+    : null;
+  const multiplier = Number(productUnit?.multiplier);
+  return Number.isFinite(multiplier) && multiplier > 0 ? multiplier : null;
+}
+
+export function normalizeUnitPriceToPcs(unitPrice, unitMultiplier) {
+  const price = Number(unitPrice);
+  const multiplier = Number(unitMultiplier);
+  if (!Number.isFinite(price) || price < 0 || !Number.isFinite(multiplier) || multiplier <= 0) return null;
+  return price / multiplier;
+}
+
 export function calculateWeightedAverageHPP({ currentStockQty, currentHPP, receivedQty, receivedValue }) {
   const stockQty = Number(currentStockQty);
   const hpp = Number(currentHPP);
